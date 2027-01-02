@@ -17,12 +17,18 @@ class ContentReportCreate(BaseModel):
     details: str | None = Field(default=None, max_length=1000)
 
 
+class AIContentReportCreate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=10000)
+    reason: ContentReportReason
+    details: str | None = Field(default=None, max_length=1000)
+
+
 class ContentReportResponse(BaseModel):
     id: int
     target_type: ContentTargetType
     target_id: int
-    reported_user_id: int
-    club_id: int
+    reported_user_id: int | None
+    club_id: int | None
     reason: ContentReportReason
     details: str | None
     status: ContentReportStatus
@@ -36,7 +42,7 @@ class ContentReportResponse(BaseModel):
 class AdminContentReportResponse(ContentReportResponse):
     reporter_id: int
     reporter_name: str
-    reported_user_name: str
+    reported_user_name: str | None
     content_snapshot: str
     content_image_urls: list[str] = Field(default_factory=list)
     moderator_id: int | None
