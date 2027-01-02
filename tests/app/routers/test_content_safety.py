@@ -236,3 +236,55 @@ def test_preventive_filter_rejects_disallowed_post(db, clear_dependency_override
 
     assert response.status_code == 422
     assert "normas de la comunidad" in response.json()["detail"]
+
+
+def test_user_can_report_ai_response_and_duplicate_is_rejected(
+    db, clear_dependency_overrides
+):
+    _seed_context(db)
+    _authenticate(1, RoleName.USER)
+    client = TestClient(app)
+    payload = {"content": "Respuesta ofensiva del asistente", "reason": "OTHER"}
+
+    response = client.post("/content-safety/reports/ai", json=payload)
+    duplicate = client.post("/content-safety/reports/ai", json=payload)
+
+    assert response.status_code == 201
+    assert response.json()["target_type"] == "AI_MESSAGE"
+    assert response.json()["reported_user_id"] is None
+    assert duplicate.status_code == 409
+
+
+def test_admin_reviews_ai_report_without_content_actions(
+    db, clear_dependency_overrides
+):
+    _seed_context(db)
+    _authenticate(1, RoleName.USER)
+    client = TestClient(app)
+    report_id = client.post(
+        "/content-safety/reports/ai",
+        json={"content": "Respuesta ofensiva", "reason": "OTHER"},
+    ).json()["id"]
+
+    _authenticate(3, RoleName.ADMIN)
+    url = f"/content-safety/admin/reports/{report_id}"
+    listed = client.get(url)
+    rejected = client.patch(url, json={"status": "RESOLVED", "action": "SUSPEND_USER"})
+    resolved = client.patch(url, json={"status": "RESOLVED", "action": "NONE"})
+
+    assert listed.json()["content_snapshot"] == "Respuesta ofensiva"
+    assert listed.json()["reported_user_name"] is None
+    assert rejected.status_code == 400
+    assert resolved.status_code == 200
+
+
+def test_generic_endpoint_rejects_ai_target(db, clear_dependency_overrides):
+    _seed_context(db)
+    _authenticate(1, RoleName.USER)
+
+    response = TestClient(app).post(
+        "/content-safety/reports",
+        json={"target_type": "AI_MESSAGE", "target_id": 1, "reason": "OTHER"},
+    )
+
+    assert response.status_code == 400

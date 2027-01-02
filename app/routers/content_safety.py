@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from hashlib import sha256
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
@@ -26,6 +27,7 @@ from app.schemas.auth.auth import CurrentUser
 from app.schemas.content_safety import (
     AdminContentReportResponse,
     AdminModerationUpdate,
+    AIContentReportCreate,
     BlockedUserResponse,
     ContentReportCreate,
     ContentReportResponse,
@@ -84,6 +86,12 @@ def _resolve_target(
             raise HTTPException(status_code=404, detail="Comentario no encontrado")
         return target, target.id_user, target.post.id_club, target.content
 
+    if target_type == ContentTargetType.AI_MESSAGE:
+        raise HTTPException(
+            status_code=400,
+            detail="Las respuestas de IA se denuncian en /reports/ai",
+        )
+
     target = db.get(ClubMessage, target_id)
     if not target:
         raise HTTPException(status_code=404, detail="Mensaje no encontrado")
@@ -107,7 +115,9 @@ def _serialize_admin_report(
         reporter_id=report.reporter_id,
         reporter_name=report.reporter.name,
         reported_user_id=report.reported_user_id,
-        reported_user_name=report.reported_user.name,
+        reported_user_name=(
+            report.reported_user.name if report.reported_user else None
+        ),
         moderator_id=report.moderator_id,
         target_type=report.target_type,
         target_id=report.target_id,
@@ -156,6 +166,41 @@ def create_content_report(
         reason=payload.reason,
         details=details or None,
         content_snapshot=snapshot,
+    )
+    try:
+        db.add(report)
+        db.commit()
+        db.refresh(report)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya denunciaste este contenido",
+        ) from exc
+    return report
+
+
+@router.post(
+    "/reports/ai",
+    response_model=ContentReportResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_ai_content_report(
+    payload: AIContentReportCreate,
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Las respuestas del asistente no se guardan en la base: el texto viaja en la
+    # denuncia y su hash sirve de target_id para rechazar duplicados.
+    digest = sha256(payload.content.encode()).digest()
+    details = payload.details.strip() if payload.details else None
+    report = ContentReport(
+        reporter_id=current_user.id,
+        target_type=ContentTargetType.AI_MESSAGE,
+        target_id=int.from_bytes(digest[:4]) & 0x7FFFFFFF or 1,
+        reason=payload.reason,
+        details=details or None,
+        content_snapshot=payload.content,
     )
     try:
         db.add(report)
@@ -331,6 +376,15 @@ def moderate_content_report(
         raise HTTPException(status_code=404, detail="Denuncia no encontrada")
     if report.status in {ContentReportStatus.RESOLVED, ContentReportStatus.DISMISSED}:
         raise HTTPException(status_code=409, detail="La denuncia ya fue finalizada")
+
+    if (
+        report.target_type == ContentTargetType.AI_MESSAGE
+        and payload.action != ModerationAction.NONE
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Las denuncias de IA no admiten retirar contenido ni suspender",
+        )
 
     now = datetime.now(UTC)
     if payload.action in {

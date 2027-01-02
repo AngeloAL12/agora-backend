@@ -23,6 +23,7 @@ class ContentTargetType(StrEnum):
     POST = "POST"
     COMMENT = "COMMENT"
     MESSAGE = "MESSAGE"
+    AI_MESSAGE = "AI_MESSAGE"
 
 
 class ContentReportReason(StrEnum):
@@ -64,8 +65,9 @@ class ContentReport(Base):
     reporter_id: Mapped[int] = mapped_column(
         ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    reported_user_id: Mapped[int] = mapped_column(
-        ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True
+    # Nulos en respuestas del asistente de IA: no hay autor ni club.
+    reported_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("user.id", ondelete="CASCADE"), nullable=True, index=True
     )
     moderator_id: Mapped[int | None] = mapped_column(
         ForeignKey("user.id", ondelete="SET NULL"), nullable=True
@@ -74,8 +76,8 @@ class ContentReport(Base):
         SQLAlchemyEnum(ContentTargetType), nullable=False, index=True
     )
     target_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    club_id: Mapped[int] = mapped_column(
-        ForeignKey("club.id", ondelete="CASCADE"), nullable=False, index=True
+    club_id: Mapped[int | None] = mapped_column(
+        ForeignKey("club.id", ondelete="CASCADE"), nullable=True, index=True
     )
     reason: Mapped[ContentReportReason] = mapped_column(
         SQLAlchemyEnum(ContentReportReason), nullable=False
@@ -104,7 +106,7 @@ class ContentReport(Base):
     reporter: Mapped["User"] = relationship(
         "User", foreign_keys=[reporter_id], lazy="joined"
     )
-    reported_user: Mapped["User"] = relationship(
+    reported_user: Mapped["User | None"] = relationship(
         "User", foreign_keys=[reported_user_id], lazy="joined"
     )
     moderator: Mapped["User | None"] = relationship(
