@@ -31,3 +31,15 @@ def save_push_token(
 
     db.commit()
     return {"message": "Push token guardado correctamente"}
+
+
+@router.delete("/push-token")
+def delete_push_token(
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    db.query(UserSession).filter(UserSession.id_user == current_user.id).update(
+        {UserSession.push_token: None}
+    )
+    db.commit()
+    return {"message": "Push token eliminado correctamente"}

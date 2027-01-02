@@ -6,6 +6,7 @@ from app.core.security import get_current_user
 from app.main import app
 from app.models.auth.role import Role
 from app.models.auth.user import User
+from app.models.auth.user_session import UserSession
 from app.schemas.auth.auth import CurrentUser
 
 client = TestClient(app)
@@ -56,3 +57,18 @@ def test_push_token_updates_existing_session(mock_user):
 def test_push_token_rejects_empty_string(mock_user):
     response = client.post("/push-token", json={"push_token": ""})
     assert response.status_code == 422
+
+
+def test_delete_push_token_clears_token(db, mock_user, test_user):
+    client.post("/push-token", json={"push_token": "abc123"})
+
+    response = client.delete("/push-token")
+
+    assert response.status_code == 200
+    db.expire_all()
+    session = db.query(UserSession).filter_by(id_user=test_user.id).one()
+    assert session.push_token is None
+
+
+def test_delete_push_token_without_session(mock_user):
+    assert client.delete("/push-token").status_code == 200
